@@ -85,7 +85,7 @@ function renderCriterionGroup(group) {
   const meta = group.meta
   const heading = meta
     ? `### WCAG ${group.criterion} — ${meta.name} (Level ${meta.level})`
-    : `### Unmapped findings (no WCAG criterion)`
+    : `### Best-practice / unmapped findings`
   out.push(heading)
   out.push('')
   if (meta?.url) {
@@ -94,36 +94,74 @@ function renderCriterionGroup(group) {
   }
   out.push(`**${group.findings.length}** finding(s)`)
   out.push('')
+
+  // Collapse repeated rule violations into one entry with an instance count.
+  const byRule = new Map()
   for (const f of group.findings) {
-    out.push(`#### ${IMPACT_LABEL[f.impact] || f.impact} — ${f.title}`)
+    const ruleKey = ruleKeyFor(f)
+    if (!byRule.has(ruleKey)) byRule.set(ruleKey, { rule: f, instances: [] })
+    byRule.get(ruleKey).instances.push(f)
+  }
+
+  for (const { rule, instances } of byRule.values()) {
+    const count = instances.length
+    out.push(
+      `#### ${IMPACT_LABEL[rule.impact] || rule.impact} — ${rule.title}${count > 1 ? ` (${count} instances)` : ''}`,
+    )
     out.push('')
-    if (f.description) {
-      out.push(f.description.replace(/\n+/g, ' '))
+    if (rule.description) {
+      out.push(rule.description.replace(/\n+/g, ' '))
       out.push('')
     }
-    out.push(`**Detected by:** ${f.sources.join(', ')}  `)
-    out.push(`**Outcome:** ${f.outcome}  `)
-    if (f.element?.selector) {
-      out.push(`**Selector:** \`${truncate(f.element.selector, 200)}\`  `)
+    out.push(`**Detected by:** ${rule.sources.join(', ')}  `)
+    out.push(`**Outcome:** ${rule.outcome}  `)
+    if (rule.helpUrl) {
+      out.push(`**Reference:** ${rule.helpUrl}  `)
     }
-    if (f.element?.html) {
-      const html = truncate(f.element.html.replace(/\s+/g, ' '), 280)
+    out.push('')
+
+    if (count === 1) {
+      const f = instances[0]
+      if (f.element?.selector) {
+        out.push(`**Selector:** \`${truncate(f.element.selector, 200)}\`  `)
+      }
+      if (f.element?.html) {
+        const html = truncate(f.element.html.replace(/\s+/g, ' '), 280)
+        out.push('')
+        out.push('```html')
+        out.push(html)
+        out.push('```')
+      }
+      if (f.element?.failureSummary && f.element.failureSummary !== f.description) {
+        out.push('')
+        out.push(`> ${truncate(f.element.failureSummary.replace(/\n+/g, ' '), 400)}`)
+      }
+    } else {
+      const previewLimit = 8
+      out.push(`<details><summary>Show ${Math.min(count, previewLimit)} of ${count} affected elements</summary>`)
       out.push('')
-      out.push('```html')
-      out.push(html)
-      out.push('```')
-    }
-    if (f.element?.failureSummary && f.element.failureSummary !== f.description) {
+      for (const f of instances.slice(0, previewLimit)) {
+        const sel = truncate(f.element?.selector || '', 160)
+        out.push(`- \`${sel}\``)
+        if (f.element?.failureSummary) {
+          out.push(`  - ${truncate(f.element.failureSummary.replace(/\n+/g, ' '), 200)}`)
+        }
+      }
+      if (count > previewLimit) {
+        out.push(`- _…and ${count - previewLimit} more (see \`findings.json\` for the full list)_`)
+      }
       out.push('')
-      out.push(`> ${truncate(f.element.failureSummary.replace(/\n+/g, ' '), 400)}`)
-    }
-    if (f.helpUrl) {
-      out.push('')
-      out.push(`Reference: ${f.helpUrl}`)
+      out.push('</details>')
     }
     out.push('')
   }
   return out
+}
+
+function ruleKeyFor(f) {
+  // Group by the most stable rule identifier we have. Fall back to title.
+  const ids = f.ruleIds || {}
+  return Object.entries(ids).map(([s, i]) => `${s}:${i}`).join('|') || f.title || 'unknown'
 }
 
 function truncate(s, n) {

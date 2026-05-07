@@ -1,7 +1,13 @@
 // QualWeb engine wrapper. Matches the engine the Finnish accessibility supervisor
 // uses, so findings here are roughly what an authority audit will surface.
+//
+// QualWeb is published as CommonJS with no ESM `import` field in its exports
+// map, so we load it via createRequire instead of a static import.
 
-import { QualWeb } from '@qualweb/core'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+const { QualWeb } = require('@qualweb/core')
+const { ACTRules } = require('@qualweb/act-rules')
 
 const VIEWPORTS = {
   desktop: { width: 1920, height: 1080 },
@@ -29,12 +35,15 @@ export async function runQualweb(url, { viewport = 'desktop', timeoutMs = 120_00
         landscape: !isMobile,
         resolution: { width: v.width, height: v.height },
       },
-      execute: { act: true, wcag: false },
-      'act-rules': { levels: ['A', 'AA', 'AAA'] },
+      modules: [new ACTRules({ levels: ['A', 'AA', 'AAA'] })],
     })
 
-    const report = reports[url]
-    if (!report) throw new Error(`QualWeb returned no report for ${url}`)
+    // QualWeb keys reports by the resolved URL — which may differ from the
+    // input (trailing slash, redirect target). Take the first report when
+    // we're scanning a single URL.
+    const reportKeys = Object.keys(reports)
+    const report = reports[url] || reports[reportKeys[0]]
+    if (!report) throw new Error(`QualWeb returned no reports for ${url}`)
 
     const findings = []
     const counts = { failed: 0, warning: 0, passed: 0, inapplicable: 0 }
