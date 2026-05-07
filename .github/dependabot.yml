@@ -1,0 +1,36 @@
+version: 2
+updates:
+  # Track npm dependencies. Security alerts (which fire whenever a
+  # vulnerability is published against a dep we use) come automatically;
+  # this schedule controls routine version-update PRs for everything else.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: "Europe/Helsinki"
+    open-pull-requests-limit: 5
+    # Minor and patch updates tend to be safe; major version bumps almost
+    # always require code changes (especially for QualWeb, Playwright, and
+    # the MCP SDK), so leave those for manual review.
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    labels:
+      - dependencies
+    commit-message:
+      prefix: "deps"
+      include: scope
+
+  # GitHub Actions workflow files (none yet, but Dependabot picks them up
+  # if/when we add CI).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels:
+      - dependencies
+      - github-actions
