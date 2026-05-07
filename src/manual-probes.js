@@ -181,7 +181,7 @@ async function checkTargetSize(page) {
       if (rect.width < minPx || rect.height < minPx) {
         out.push({
           tag: el.tagName.toLowerCase(),
-          text: (el.textContent || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 60),
+          text: accessibleNameFor(el),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
           selector: cssPath(el),
@@ -190,6 +190,32 @@ async function checkTargetSize(page) {
       }
     }
     return out
+
+    function accessibleNameFor(el) {
+      // Order roughly matches the W3C accessible name computation:
+      // aria-label > aria-labelledby > visible text > image alt > input value > placeholder.
+      const aria = el.getAttribute?.('aria-label')
+      if (aria && aria.trim()) return cleanText(aria)
+      const labelledBy = el.getAttribute?.('aria-labelledby')
+      if (labelledBy) {
+        const ref = document.getElementById(labelledBy)
+        if (ref?.textContent?.trim()) return cleanText(ref.textContent)
+      }
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
+      if (text) return cleanText(text)
+      const img = el.querySelector?.('img[alt]')
+      if (img && img.getAttribute('alt')?.trim()) return `[image: ${cleanText(img.getAttribute('alt'))}]`
+      if (el.querySelector?.('img, svg')) return '[image link without alt text]'
+      const value = (el.value || '').toString().trim()
+      if (value) return cleanText(value)
+      const placeholder = el.getAttribute?.('placeholder')
+      if (placeholder?.trim()) return cleanText(placeholder)
+      return '(no accessible name)'
+    }
+
+    function cleanText(s) {
+      return String(s).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    }
 
     function cssPath(el) {
       if (!(el instanceof Element)) return ''
