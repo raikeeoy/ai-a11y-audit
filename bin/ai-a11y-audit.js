@@ -85,7 +85,7 @@ log(`Unified findings: ${result.unified.counts.total} (failed ${result.unified.c
 if (result.errors.length) {
   log(`Errors: ${result.errors.map((e) => e.engine).join(', ')}`)
 }
-log(`Output: ${result.outputDir}`)
+if (result.outputDir) log(`Output: ${result.outputDir}`)
 
 console.log(JSON.stringify({
   url: result.url,
@@ -96,4 +96,14 @@ console.log(JSON.stringify({
   errors: result.errors,
 }, null, 2))
 
+// Exit codes are part of the CLI contract:
+//   0  no WCAG failures detected; safe for CI green
+//   1  one or more WCAG failures detected
+//   2  audit could not run (every engine failed) — distinguish a broken audit
+//      from a clean site so CI doesn't mistake one for the other
+const allEnginesFailed = result.engineResults.length === 0
+if (allEnginesFailed) {
+  log('All engines failed — audit could not run. See errors.json.')
+  process.exit(2)
+}
 process.exit(result.unified.counts.failed > 0 ? 1 : 0)

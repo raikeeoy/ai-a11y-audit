@@ -16,18 +16,20 @@ const MIN_TARGET_PX = 24 // WCAG 2.2 SC 2.5.8 Target Size (Minimum)
 const MAX_FOCUS_TABS = 60 // cap tabbing to keep runs bounded
 
 export async function runManualProbes(url, { viewport = 'desktop', timeoutMs = 60_000 } = {}) {
-  const browser = await chromium.launch({ headless: true })
-  const context = await browser.newContext({
-    viewport: VIEWPORTS[viewport] ?? VIEWPORTS.desktop,
-    isMobile: viewport === 'mobile',
-    userAgent:
-      'Mozilla/5.0 (compatible; ai-a11y-audit/0.1; +https://github.com/raikeeoy/ai-a11y-audit)',
-  })
-  const page = await context.newPage()
+  // Declared outside the try so finally can clean up partial init.
+  let browser, context
   const startedAt = new Date().toISOString()
   const findings = []
 
   try {
+    browser = await chromium.launch({ headless: true })
+    context = await browser.newContext({
+      viewport: VIEWPORTS[viewport] ?? VIEWPORTS.desktop,
+      isMobile: viewport === 'mobile',
+      userAgent:
+        'Mozilla/5.0 (compatible; ai-a11y-audit/0.1; +https://github.com/raikeeoy/ai-a11y-audit)',
+    })
+    const page = await context.newPage()
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs })
 
     findings.push(...(await checkSkipLink(page)))
@@ -50,8 +52,8 @@ export async function runManualProbes(url, { viewport = 'desktop', timeoutMs = 6
       findings,
     }
   } finally {
-    await context.close()
-    await browser.close()
+    try { if (context) await context.close() } catch {}
+    try { if (browser) await browser.close() } catch {}
   }
 }
 

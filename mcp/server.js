@@ -86,72 +86,93 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args = {} } = req.params
 
-  if (name === 'audit_url') {
-    if (!args.url) throw new Error('url is required')
-    const result = await auditUrl(args.url, {
-      viewport: args.viewport || 'desktop',
-      runManual: args.run_manual !== false,
-      outputDir: args.output_dir || null,
-    })
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(
-            {
-              url: result.url,
-              domain: result.domain,
-              viewport: result.viewport,
-              startedAt: result.startedAt,
-              finishedAt: result.finishedAt,
-              outputDir: result.outputDir,
-              counts: result.unified.counts,
-              enginesRun: result.unified.enginesRun,
-              errors: result.errors,
-              findings: result.unified.findings,
-              byCriterion: Object.fromEntries(
-                Object.entries(result.unified.byCriterion).map(([k, v]) => [
-                  k,
-                  { criterion: v.criterion, meta: v.meta, count: v.findings.length },
-                ]),
-              ),
-            },
-            null,
-            2,
-          ),
-        },
-      ],
+  // All tool errors are returned as content with isError: true so a misbehaving
+  // audit doesn't crash the stdio server for the entire agent session.
+  // Sanitize messages to avoid leaking internal file paths or stack traces.
+  try {
+    if (name === 'audit_url') {
+      if (!args.url) return toolError('url is required')
+      const result = await auditUrl(args.url, {
+        viewport: args.viewport || 'desktop',
+        runManual: args.run_manual !== false,
+        outputDir: args.output_dir || null,
+      })
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                url: result.url,
+                domain: result.domain,
+                viewport: result.viewport,
+                startedAt: result.startedAt,
+                finishedAt: result.finishedAt,
+                outputDir: result.outputDir,
+                counts: result.unified.counts,
+                enginesRun: result.unified.enginesRun,
+                errors: result.errors,
+                findings: result.unified.findings,
+                byCriterion: Object.fromEntries(
+                  Object.entries(result.unified.byCriterion).map(([k, v]) => [
+                    k,
+                    { criterion: v.criterion, meta: v.meta, count: v.findings.length },
+                  ]),
+                ),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      }
     }
-  }
 
-  if (name === 'generate_seloste') {
-    let unified = args.findings_json
-    if (!unified) {
-      if (!args.url) throw new Error('Either findings_json or url is required')
-      const fresh = await auditUrl(args.url, { runManual: true })
-      unified = fresh.unified
+    if (name === 'generate_seloste') {
+      let unified = args.findings_json
+      if (!unified) {
+        if (!args.url) return toolError('Either findings_json or url is required')
+        const fresh = await auditUrl(args.url, { runManual: true })
+        unified = fresh.unified
+      }
+      const md = renderSeloste({
+        unified,
+        language: args.language || 'fi',
+        serviceName: args.service_name,
+        serviceUrl: args.service_url,
+        serviceProvider: args.service_provider,
+        contactEmail: args.contact_email,
+        contactName: args.contact_name,
+        preparationMethod: args.preparation_method || 'self-assessment-with-tooling',
+      })
+      return { content: [{ type: 'text', text: md }] }
     }
-    const md = renderSeloste({
-      unified,
-      language: args.language || 'fi',
-      serviceName: args.service_name,
-      serviceUrl: args.service_url,
-      serviceProvider: args.service_provider,
-      contactEmail: args.contact_email,
-      contactName: args.contact_name,
-      preparationMethod: args.preparation_method || 'self-assessment-with-tooling',
-    })
-    return { content: [{ type: 'text', text: md }] }
-  }
 
-  if (name === 'list_wcag_criteria') {
-    return {
-      content: [{ type: 'text', text: JSON.stringify(listCriteria(), null, 2) }],
+    if (name === 'list_wcag_criteria') {
+      return {
+        content: [{ type: 'text', text: JSON.stringify(listCriteria(), null, 2) }],
+      }
     }
-  }
 
-  throw new Error(`Unknown tool: ${name}`)
+    return toolError(`Unknown tool: ${name}`)
+  } catch (err) {
+    return toolError(err?.message || 'audit failed')
+  }
 })
+
+function toolError(message) {
+  return {
+    content: [{ type: 'text', text: `Error: ${sanitizeError(message)}` }],
+    isError: true,
+  }
+}
+
+function sanitizeError(message) {
+  // Strip absolute paths so the agent doesn't see "/Users/kapu/..." etc.
+  return String(message)
+    .replace(/(\/[\w./@-]+){3,}/g, '<path>')
+    .slice(0, 500)
+}
 
 const transport = new StdioServerTransport()
 await server.connect(transport)

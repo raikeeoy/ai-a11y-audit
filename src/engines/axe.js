@@ -10,17 +10,20 @@ const VIEWPORTS = {
 }
 
 export async function runAxe(url, { viewport = 'desktop', timeoutMs = 60_000 } = {}) {
-  const browser = await chromium.launch({ headless: true })
-  const context = await browser.newContext({
-    viewport: VIEWPORTS[viewport] ?? VIEWPORTS.desktop,
-    isMobile: viewport === 'mobile',
-    userAgent:
-      'Mozilla/5.0 (compatible; ai-a11y-audit/0.1; +https://github.com/raikeeoy/ai-a11y-audit)',
-  })
-  const page = await context.newPage()
+  // browser and context declared outside the try so the finally block can
+  // close whatever was created — even if newContext()/newPage() throws.
+  let browser, context
   const startedAt = new Date().toISOString()
 
   try {
+    browser = await chromium.launch({ headless: true })
+    context = await browser.newContext({
+      viewport: VIEWPORTS[viewport] ?? VIEWPORTS.desktop,
+      isMobile: viewport === 'mobile',
+      userAgent:
+        'Mozilla/5.0 (compatible; ai-a11y-audit/0.1; +https://github.com/raikeeoy/ai-a11y-audit)',
+    })
+    const page = await context.newPage()
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs })
 
     const results = await new AxeBuilder({ page })
@@ -57,8 +60,9 @@ export async function runAxe(url, { viewport = 'desktop', timeoutMs = 60_000 } =
       findings,
     }
   } finally {
-    await context.close()
-    await browser.close()
+    // Cleanup must not mask the original error — swallow close() failures.
+    try { if (context) await context.close() } catch {}
+    try { if (browser) await browser.close() } catch {}
   }
 }
 

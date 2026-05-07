@@ -18,13 +18,23 @@ export async function runQualweb(url, { viewport = 'desktop', timeoutMs = 120_00
   const isMobile = viewport === 'mobile'
   const v = VIEWPORTS[viewport] ?? VIEWPORTS.desktop
 
+  // Chromium's --no-sandbox disables the OS-level renderer sandbox. That's
+  // fine in Docker/CI (where the process runs as root and can't use the
+  // sandbox anyway) but dangerous on a developer workstation against arbitrary
+  // URLs — a malicious page could exploit a Chromium bug and escape to the
+  // host. Default off; opt in with AI_A11Y_NO_SANDBOX=1 for Docker/CI.
+  const launchArgs = []
+  if (process.env.AI_A11Y_NO_SANDBOX === '1') {
+    launchArgs.push('--no-sandbox', '--disable-setuid-sandbox')
+  }
+
   const qualweb = new QualWeb()
   const startedAt = new Date().toISOString()
 
   try {
     await qualweb.start(
       { maxConcurrency: 1, timeout: timeoutMs, monitor: false },
-      { args: ['--no-sandbox', '--disable-setuid-sandbox'], headless: 'new' },
+      { args: launchArgs, headless: 'new' },
     )
 
     const reports = await qualweb.evaluate({
@@ -118,6 +128,7 @@ export async function runQualweb(url, { viewport = 'desktop', timeoutMs = 120_00
       findings,
     }
   } finally {
-    await qualweb.stop()
+    // Cleanup must not mask the original error.
+    try { await qualweb.stop() } catch {}
   }
 }
