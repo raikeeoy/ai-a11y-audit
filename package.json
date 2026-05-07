@@ -1,0 +1,57 @@
+{
+  "name": "ai-a11y-audit",
+  "version": "0.1.0",
+  "description": "Multi-engine accessibility audit toolkit (QualWeb + axe-core + Playwright manual probes), with EU 2018/1523 accessibility statement generator. CLI + MCP server.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "ai-a11y-audit": "./bin/ai-a11y-audit.js"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./mcp": "./mcp/server.js"
+  },
+  "scripts": {
+    "audit": "node bin/ai-a11y-audit.js",
+    "mcp": "node mcp/server.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "mcp",
+    "claude-skill",
+    "references",
+    "templates",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "accessibility",
+    "a11y",
+    "wcag",
+    "wcag-2.2",
+    "en-301-549",
+    "audit",
+    "qualweb",
+    "axe-core",
+    "playwright",
+    "mcp",
+    "ai-agent",
+    "eu-directive-2016-2102",
+    "saavutettavuusseloste"
+  ],
+  "dependencies": {
+    "@axe-core/playwright": "^4.11.3",
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@qualweb/core": "^0.8.11",
+    "axe-core": "^4.11.3",
+    "playwright": "^1.50.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raikeeoy/ai-a11y-audit.git"
+  }
+}

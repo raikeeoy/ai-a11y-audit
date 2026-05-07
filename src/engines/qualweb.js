@@ -1,0 +1,114 @@
+// QualWeb engine wrapper. Matches the engine the Finnish accessibility supervisor
+// uses, so findings here are roughly what an authority audit will surface.
+
+import { QualWeb } from '@qualweb/core'
+
+const VIEWPORTS = {
+  desktop: { width: 1920, height: 1080 },
+  mobile: { width: 360, height: 800 },
+}
+
+export async function runQualweb(url, { viewport = 'desktop', timeoutMs = 120_000 } = {}) {
+  const isMobile = viewport === 'mobile'
+  const v = VIEWPORTS[viewport] ?? VIEWPORTS.desktop
+
+  const qualweb = new QualWeb()
+  const startedAt = new Date().toISOString()
+
+  try {
+    await qualweb.start(
+      { maxConcurrency: 1, timeout: timeoutMs, monitor: false },
+      { args: ['--no-sandbox', '--disable-setuid-sandbox'], headless: 'new' },
+    )
+
+    const reports = await qualweb.evaluate({
+      urls: [url],
+      log: { console: false },
+      viewport: {
+        mobile: isMobile,
+        landscape: !isMobile,
+        resolution: { width: v.width, height: v.height },
+      },
+      execute: { act: true, wcag: false },
+      'act-rules': { levels: ['A', 'AA', 'AAA'] },
+    })
+
+    const report = reports[url]
+    if (!report) throw new Error(`QualWeb returned no report for ${url}`)
+
+    const findings = []
+    const counts = { failed: 0, warning: 0, passed: 0, inapplicable: 0 }
+
+    const actModule = report.modules?.['act-rules']
+    if (actModule?.assertions) {
+      for (const [code, rule] of Object.entries(actModule.assertions)) {
+        const outcome = rule.metadata?.outcome
+        if (outcome) counts[outcome] = (counts[outcome] || 0) + 1
+
+        if (outcome !== 'failed' && outcome !== 'warning') continue
+
+        const wcag = (rule.metadata?.['success-criteria'] || []).map((sc) => sc.name)
+        const levels = (rule.metadata?.['success-criteria'] || [])
+          .map((sc) => sc.level)
+          .filter(Boolean)
+        const level = levels.includes('AAA') && !levels.includes('AA') && !levels.includes('A')
+          ? 'AAA'
+          : levels.includes('AA')
+            ? 'AA'
+            : levels.includes('A')
+              ? 'A'
+              : 'best-practice'
+
+        for (const result of rule.results || []) {
+          if (result.verdict !== 'failed' && result.verdict !== 'warning') continue
+          for (const el of result.elements || []) {
+            findings.push({
+              id: code,
+              title: rule.name || code,
+              description: rule.description || result.description || '',
+              impact: outcome === 'failed' ? 'serious' : 'moderate',
+              wcag,
+              level,
+              outcome,
+              element: {
+                selector: el.pointer || '',
+                html: el.htmlCode || '',
+                failureSummary: result.description || '',
+              },
+              help: rule.metadata?.url ? `See ACT rule: ${rule.metadata.url}` : '',
+              helpUrl: rule.metadata?.url || '',
+            })
+          }
+          // Some rules don't pin elements; keep the rule-level finding even so.
+          if ((result.elements || []).length === 0) {
+            findings.push({
+              id: code,
+              title: rule.name || code,
+              description: rule.description || result.description || '',
+              impact: outcome === 'failed' ? 'serious' : 'moderate',
+              wcag,
+              level,
+              outcome,
+              element: { selector: '', html: '', failureSummary: result.description || '' },
+              help: rule.metadata?.url ? `See ACT rule: ${rule.metadata.url}` : '',
+              helpUrl: rule.metadata?.url || '',
+            })
+          }
+        }
+      }
+    }
+
+    return {
+      engine: 'qualweb',
+      engineVersion: report.system?.module?.version ?? 'unknown',
+      url,
+      viewport,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      counts,
+      findings,
+    }
+  } finally {
+    await qualweb.stop()
+  }
+}
